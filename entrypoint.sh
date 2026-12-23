@@ -35,6 +35,10 @@ chmod 700 "${SSH_DIR}"
 # --- 3. SSH host keys (persisted in the sshhostkeys volume) ---
 ssh-keygen -A
 
+# /etc/ssh is a volume, so refresh our sshd config from the image on every start;
+# otherwise existing deployments would keep the config from their first boot.
+install -D -m 0644 /usr/local/share/devbox/sshd_dev.conf /etc/ssh/sshd_config.d/10-dev.conf
+
 # --- 4. Export DOCKER_HOST / DOCKER_TLS_VERIFY / DOCKER_CERT_PATH to the
 #        dev user's shells. sshd resets most env vars on login, so we inject
 #        them via /etc/profile.d (bash) and /etc/zsh/zshenv (zsh).
