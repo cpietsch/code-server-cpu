@@ -38,14 +38,24 @@ services:
       timeout: 5s
       retries: 5
 
-  # Isolated Docker daemon. Privileged, but contained — runs in its own
-  # network/mount/pid namespace, does NOT touch the host's Docker or Coolify.
+  # Isolated Docker daemon, running ROOTLESS: dockerd and everything it starts
+  # live in a user namespace, so root in a container (even `docker run
+  # --privileged`) is an unprivileged UID on the Coolify host. Do not switch this
+  # back to `docker:dind` + `privileged: true`: that gives anyone who can reach
+  # the daemon root on the host. Host prerequisites: see README, "Docker Access".
   # The dev container talks to it via TCP over the shared netns (localhost:2376),
   # authenticated with mutually-trusted TLS certs that dind generates on first boot.
   dind:
-    image: docker:29-dind
+    image: docker:29-dind-rootless
     container_name: devbox-dind
-    privileged: true
+    # What rootless dockerd needs instead of `privileged: true`: permission to
+    # create namespaces and mounts, plus the tun device for its own network.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun:/dev/net/tun
     depends_on:
       - tailscale
     # Share tailscale's netns so "localhost:2376" works from the dev container,
@@ -55,12 +65,15 @@ services:
       DOCKER_TLS_CERTDIR: /certs
     volumes:
       # Persist images, containers, volumes created inside dind across restarts.
-      - devbox-dind-data:/var/lib/docker
+      # New volume names on purpose: data and certs written by the old rootful
+      # daemon are owned by root and unusable for the rootless one (UID 1000).
+      - devbox-dind-rootless-data:/home/rootless/.local/share/docker
       # TLS certs live here. `client` subdir is shared with the dev container.
-      - devbox-dind-certs:/certs
+      - devbox-dind-rootless-certs:/certs
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "docker", "info"]
+      # The rootless socket is not at the default path.
+      test: ["CMD", "docker", "-H", "unix:///run/user/1000/docker.sock", "info"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -97,7 +110,7 @@ services:
       # Read-only client certs from dind. The dev user needs them to authenticate
       # against the dind daemon. Mounted read-only — the dev container cannot
       # modify dind's cert material.
-      - devbox-dind-certs:/certs:ro
+      - devbox-dind-rootless-certs:/certs:ro
     # Coolify aggregates every service. A service with no healthcheck stays
     # "unknown" and the whole stack never becomes healthy. Exec form only —
     # CMD-SHELL with redirects is rewritten badly by Coolify. start_period
@@ -115,5 +128,5 @@ volumes:
   devbox-workspace:
   devbox-home:
   devbox-sshhostkeys:
-  devbox-dind-data:
-  devbox-dind-certs:
+  devbox-dind-rootless-data:
+  devbox-dind-rootless-certs:

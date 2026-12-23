@@ -82,7 +82,9 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 
 # ---- SSH server ----
 RUN mkdir -p /var/run/sshd /etc/ssh/sshd_config.d
-COPY sshd_dev.conf /etc/ssh/sshd_config.d/10-dev.conf
+# Kept outside /etc/ssh because a volume is mounted there, which would hide
+# updates to this file. The entrypoint copies it into place on every start.
+COPY sshd_dev.conf /usr/local/share/devbox/sshd_dev.conf
 
 # ---- User setup ----
 # Ubuntu 26.04 ships with a default "ubuntu" user/group at UID/GID 1000.
